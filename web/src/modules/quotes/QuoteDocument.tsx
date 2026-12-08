@@ -1,5 +1,6 @@
 import type { CompanySettings, Line, QuoteSettings } from "../../lib/types";
 import { amountInWords, dateFmt, money, qtyFmt, quoteNo } from "../../lib/format";
+import { sanitizeRich } from "../../../../shared/richtext";
 
 export interface DocQuote {
   base_number: string;
@@ -73,11 +74,11 @@ export function QuoteDocument({ q, company, cfg }: { q: DocQuote; company: Compa
         <tbody>
           {q.lines.map((l, i) =>
             l.kind === "heading" ? (
-              <tr key={i} className="sec"><td /><td colSpan={5}>{l.description}</td></tr>
+              <tr key={i} className="sec"><td /><td colSpan={5} className="d"><Desc l={l} /></td></tr>
             ) : (
               <tr key={i}>
                 <td style={{ textAlign: "center" }}>{++sr}</td>
-                <td className="d">{l.description}</td>
+                <td className="d"><Desc l={l} /></td>
                 <td className="num" style={{ textAlign: "right" }}>{qtyFmt(l.qty)}</td>
                 <td>{l.unit}</td>
                 <td className="num" style={{ textAlign: "right" }}>{l.rate == null ? "" : money(l.rate)}</td>
@@ -115,6 +116,11 @@ export function QuoteDocument({ q, company, cfg }: { q: DocQuote; company: Compa
       </div>
     </div>
   );
+}
+
+/** A line's description: formatted when it has formatting (sanitized again here before it is shown). */
+function Desc({ l }: { l: Line }) {
+  return l.description_html ? <span className="rich" dangerouslySetInnerHTML={{ __html: sanitizeRich(l.description_html) }} /> : <>{l.description}</>;
 }
 
 export const pdfFileName = (q: { base_number: string; rev: number; customer_name: string }) =>

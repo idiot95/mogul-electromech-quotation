@@ -82,6 +82,22 @@ body { background: var(--mantine-color-gray-0); }
 .lg-flash { position: absolute; pointer-events: none; z-index: 3; border: 2px solid var(--mantine-color-teal-6); background: rgba(18, 184, 134, 0.12); animation: lg-flash 0.9s ease-out forwards; }
 @keyframes lg-flash { to { opacity: 0; } }
 
+/* ---------- formatted descriptions (shared/richtext.ts) ---------- */
+.rich mark { background: #fff3a3; color: inherit; padding: 0 1px; border-radius: 2px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.rich .c-red { color: #c92a2a; } .rich .c-blue { color: #1f3fae; } .rich .c-green { color: #2b8a3e; } .rich .c-orange { color: #d9480f; }
+.rich .c-red, .rich .c-blue, .rich .c-green, .rich .c-orange { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.lg .rich-editor { white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; user-select: text; }
+.lg .rich-editor b { font-weight: 700; }
+/* the bar that appears above selected text */
+.rt-bar { position: fixed; z-index: 450; transform: translate(-50%, calc(-100% - 8px)); display: flex; align-items: center; gap: 2px; padding: 4px; background: #222; border-radius: 8px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25); }
+.rt-bar::after { content: ""; position: absolute; left: 50%; bottom: -5px; margin-left: -5px; border: 5px solid transparent; border-bottom: 0; border-top-color: #222; }
+.rt-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 0; border-radius: 5px; background: transparent; color: #eee; cursor: pointer; }
+.rt-btn:hover { background: rgba(255, 255, 255, 0.12); }
+.rt-btn.on { background: rgba(255, 255, 255, 0.22); color: #fff; }
+.rt-dot { width: 14px; height: 14px; border-radius: 7px; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85); }
+.rt-btn.on .rt-dot { box-shadow: 0 0 0 2px #fff, 0 0 0 4px rgba(255, 255, 255, 0.4); }
+.rt-sep { width: 1px; height: 18px; background: rgba(255, 255, 255, 0.2); margin: 0 3px; }
+
 /* ---------- printed quotation (A4) ---------- */
 .paper-wrap { background: var(--mantine-color-gray-2); padding: 24px; border-radius: var(--mantine-radius-md); overflow-x: auto; }
 .paper { width: 210mm; min-height: 297mm; margin: 0 auto; background: #fff; color: #1d1d1d; padding: 14mm 14mm 12mm; box-shadow: 0 2px 14px rgba(0, 0, 0, 0.15); font: 10.5pt/1.4 var(--mantine-font-family); display: flex; flex-direction: column; }
@@ -97,6 +113,7 @@ body { background: var(--mantine-color-gray-0); }
 .paper th { background: #3a3a3a; color: #fff; font: 600 8pt var(--mantine-font-family-monospace); letter-spacing: 0.05em; padding: 6px; text-align: left; white-space: nowrap; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .paper td { padding: 6px; border-bottom: 1px solid #cfcfcf; border-left: 1px solid #cfcfcf; vertical-align: top; }
 .paper td.d { white-space: pre-line; }
+.paper td.d .rich { white-space: normal; }
 .paper .num { font-variant-numeric: tabular-nums; }
 .paper tr.sec td { font-weight: 700; color: #8f1414; background: #f6f5f4; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .paper tbody tr { break-inside: avoid; }

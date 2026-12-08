@@ -6,6 +6,8 @@ import { money } from "../../lib/format";
 import { blankLine, headingLine, lineAmount, newKey, type EditLine } from "./lines";
 import { rowsFromTSV, toNum, type PasteInput } from "../../../../shared/paste-engine";
 import { IMPORT_ACCEPT } from "../../lib/extract";
+import { hasFormatting, sanitizeRich, textToRich } from "../../../../shared/richtext";
+import { RichEditor } from "./RichEditor";
 
 type Col = "description" | "qty" | "unit" | "rate";
 const COLS: Col[] = ["description", "qty", "unit", "rate"];
@@ -25,6 +27,7 @@ interface Editing {
   col: number;
   mode: "typed" | "edit";
   original: string;
+  originalHtml: string | null; // the description's formatting, put back by Esc
 }
 
 export interface GridApi {
@@ -141,13 +144,14 @@ export function LineGrid(props: {
     }
     return l[COLS[c]];
   };
-  /** Writes a value into a copy of the lines (no-op for read-only or covered cells). */
-  const put = (next: EditLine[], r: number, c: number, v: string) => {
+  /** Writes a value into a copy of the lines (no-op for read-only or covered cells). A description written this way is
+   *  plain text unless its formatting is passed along (fill down copies it). */
+  const put = (next: EditLine[], r: number, c: number, v: string, html: string | null = null) => {
     const l = next[r];
     if (!l || c >= AMOUNT) return;
     if (l.kind === "heading" && c !== 0) return;
     const key = COLS[c];
-    next[r] = { ...l, [key]: key === "qty" || key === "rate" ? cleanNum(v) : key === "description" ? v : v.trim() };
+    next[r] = key === "description" ? { ...l, description: v, html } : { ...l, [key]: key === "qty" || key === "rate" ? cleanNum(v) : v.trim() };
   };
 
   const update = (i: number, patch: Partial<EditLine>) => {
@@ -201,11 +205,12 @@ export function LineGrid(props: {
     const original = getText(r, col);
     setActive({ row: r, col: c });
     setAnchor({ row: r, col: c });
-    setEditing({ row: r, col, mode, original });
-    if (typed != null) update(r, { [COLS[col]]: typed });
+    setEditing({ row: r, col, mode, original, originalHtml: col === 0 ? linesRef.current[r].html : null });
+    if (typed != null) update(r, col === 0 ? { description: typed, html: null } : { [COLS[col]]: typed });
   };
   const stopEdit = (revert = false) => {
-    if (editing && revert) update(editing.row, { [COLS[editing.col]]: editing.original });
+    if (editing && revert)
+      update(editing.row, editing.col === 0 ? { description: editing.original, html: editing.originalHtml } : { [COLS[editing.col]]: editing.original });
     else if (editing && (editing.col === 1 || editing.col === 3)) {
       const v = getText(editing.row, editing.col);
       const c = cleanNum(v);
@@ -340,7 +345,7 @@ export function LineGrid(props: {
       const src = range.r0 === range.r1 ? range.r0 - 1 : range.r0;
       if (src < 0) return;
       const next = linesRef.current.slice();
-      for (let r = src + 1; r <= range.r1; r++) for (let c = range.c0; c <= Math.min(range.c1, AMOUNT - 1); c++) put(next, r, c, getText(src, c));
+      for (let r = src + 1; r <= range.r1; r++) for (let c = range.c0; c <= Math.min(range.c1, AMOUNT - 1); c++) put(next, r, c, getText(src, c), c === 0 ? linesRef.current[src].html : null);
       structural(next);
     } else if (k.length === 1 && !mod && !e.altKey) {
       // typing over a cell replaces it, like Excel
@@ -598,7 +603,13 @@ export function LineGrid(props: {
                 </td>
                 <td colSpan={heading ? 4 : 1} {...cellProps(i, 0, "desc")}>
                   {isEditing(i, 0) ? (
-                    <AutoTextarea className="cell" value={l.description} onChange={(v) => update(i, { description: v })} />
+                    <RichEditor
+                      className="cell"
+                      html={l.html ?? textToRich(l.description)}
+                      onChange={(html, text) => update(i, { description: text, html: hasFormatting(html) ? html : null })}
+                    />
+                  ) : l.html ? (
+                    <div className="cell rich" dangerouslySetInnerHTML={{ __html: sanitizeRich(l.html) }} />
                   ) : (
                     <div className={"cell" + (l.description ? "" : " ph")}>
                       {l.description || (heading ? "Section" : "")}
@@ -749,17 +760,6 @@ function useAutoFocus<T extends HTMLInputElement | HTMLTextAreaElement>() {
 function CellInput(props: { value: string; onChange: (v: string) => void; className?: string; inputMode?: "decimal" }) {
   const ref = useAutoFocus<HTMLInputElement>();
   return <input ref={ref} data-editor className={props.className} inputMode={props.inputMode} value={props.value} onChange={(e) => props.onChange(e.target.value)} />;
-}
-
-function AutoTextarea(props: { value: string; onChange: (v: string) => void; className?: string }) {
-  const ref = useAutoFocus<HTMLTextAreaElement>();
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = el.scrollHeight + 2 + "px";
-  }, [props.value]); // eslint-disable-line react-hooks/exhaustive-deps
-  return <textarea ref={ref} data-editor rows={1} className={props.className} value={props.value} onChange={(e) => props.onChange(e.target.value)} />;
 }
 
 /** Unit cell editor: free text with a pick list. ↑/↓ move through the list, Enter picks, Esc cancels. */

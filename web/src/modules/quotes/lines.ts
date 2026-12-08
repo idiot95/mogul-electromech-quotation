@@ -7,6 +7,8 @@ export interface EditLine {
   key: string;
   kind: "item" | "heading";
   description: string;
+  /** Formatted description (shared/richtext.ts), or null when it has no formatting. `description` is its plain text. */
+  html: string | null;
   qty: string;
   unit: string;
   rate: string;
@@ -15,8 +17,8 @@ export interface EditLine {
 let seq = 0;
 export const newKey = () => `l${Date.now().toString(36)}${(seq++).toString(36)}`;
 
-export const blankLine = (unit = "Nos."): EditLine => ({ key: newKey(), kind: "item", description: "", qty: "", unit, rate: "" });
-export const headingLine = (text = ""): EditLine => ({ key: newKey(), kind: "heading", description: text, qty: "", unit: "", rate: "" });
+export const blankLine = (unit = "Nos."): EditLine => ({ key: newKey(), kind: "item", description: "", html: null, qty: "", unit, rate: "" });
+export const headingLine = (text = ""): EditLine => ({ key: newKey(), kind: "heading", description: text, html: null, qty: "", unit: "", rate: "" });
 
 export function parseNum(s: string): number | null {
   const t = s.replace(/,/g, "").trim();
@@ -32,6 +34,7 @@ export function fromLines(lines: Line[]): EditLine[] {
     key: newKey(),
     kind: l.kind,
     description: l.description || "",
+    html: l.description_html || null,
     qty: numText(l.qty),
     unit: l.unit || "",
     rate: numText(l.rate),
@@ -43,8 +46,8 @@ export function toLines(lines: EditLine[]): Line[] {
     .filter((l) => l.description.trim() || l.qty.trim() || l.rate.trim())
     .map((l) =>
       l.kind === "heading"
-        ? { kind: "heading", description: l.description.trim(), qty: null, unit: null, rate: null }
-        : { kind: "item", description: l.description.trim(), qty: parseNum(l.qty), unit: l.unit.trim() || null, rate: parseNum(l.rate) },
+        ? { kind: "heading", description: l.description.trim(), description_html: l.html, qty: null, unit: null, rate: null }
+        : { kind: "item", description: l.description.trim(), description_html: l.html, qty: parseNum(l.qty), unit: l.unit.trim() || null, rate: parseNum(l.rate) },
     );
 }
 
@@ -56,6 +59,7 @@ export function fromParsed(items: ParsedItem[], defaultUnit: string): EditLine[]
           key: newKey(),
           kind: "item",
           description: it.desc,
+          html: null,
           qty: it.qty == null ? "" : String(it.qty),
           unit: it.unit || defaultUnit,
           rate: it.rate == null ? "" : String(it.rate),

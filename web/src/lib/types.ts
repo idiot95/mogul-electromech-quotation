@@ -91,6 +91,7 @@ export interface Line {
   pos?: number;
   kind: "item" | "heading";
   description: string;
+  description_html?: string | null;
   qty: number | null;
   unit: string | null;
   rate: number | null;

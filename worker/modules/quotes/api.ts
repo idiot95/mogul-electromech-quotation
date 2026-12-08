@@ -4,6 +4,7 @@ import { ownQuote } from "../../core/auth";
 import { body, bad, HttpError, intParam, notFound, num, round2, str } from "../../core/util";
 import { getSetting } from "../../core/settings";
 import { nextNumber } from "../../core/numbering";
+import { hasFormatting, richToText, sanitizeRich } from "../../../shared/richtext";
 
 export const STATUSES = ["draft", "printed", "emailed", "won", "partly_won", "lost", "cancelled"] as const;
 /** Statuses that can be set directly; won / partly won follow from the orders recorded, lost goes through /lost. */
@@ -16,7 +17,7 @@ const HEADER_FIELDS = [
   "notes", "internal_notes",
 ] as const;
 
-type LineIn = { kind?: string; description?: unknown; qty?: unknown; unit?: unknown; rate?: unknown };
+type LineIn = { kind?: string; description?: unknown; description_html?: unknown; qty?: unknown; unit?: unknown; rate?: unknown };
 type QuoteIn = Record<string, unknown> & { lines?: LineIn[] };
 
 interface QuoteRow {
@@ -37,12 +38,15 @@ function cleanLines(lines: LineIn[] | undefined) {
   return lines
     .map((l) => {
       const kind = l.kind === "heading" ? "heading" : "item";
-      const description = str(l.description, 10000) ?? "";
-      if (kind === "heading") return { kind, description, qty: null, unit: null, rate: null, amount: null };
+      // formatted text is sanitized here; the plain text is taken from it so the two always match
+      const html = typeof l.description_html === "string" && l.description_html ? sanitizeRich(l.description_html.slice(0, 40000)) : "";
+      const description_html = html && hasFormatting(html) ? html : null;
+      const description = (description_html ? richToText(description_html).trim().slice(0, 10000) : str(l.description, 10000)) ?? "";
+      if (kind === "heading") return { kind, description, description_html, qty: null, unit: null, rate: null, amount: null };
       const qty = num(l.qty);
       const rate = num(l.rate);
       const amount = qty != null && rate != null ? round2(qty * rate) : null;
-      return { kind, description, qty, unit: str(l.unit, 40), rate, amount };
+      return { kind, description, description_html, qty, unit: str(l.unit, 40), rate, amount };
     })
     .filter((l) => l.description !== "" || l.qty != null || l.rate != null);
 }
@@ -79,8 +83,8 @@ function totals(lines: ReturnType<typeof cleanLines>, vatRate: number) {
 function lineInserts(db: D1Database, idSql: string, idArgs: unknown[], lines: ReturnType<typeof cleanLines>, guard = "1", guardArgs: unknown[] = []) {
   return lines.map((l, i) =>
     db
-      .prepare(`INSERT INTO q_lines (quote_id, pos, kind, description, qty, unit, rate, amount) SELECT ${idSql}, ?, ?, ?, ?, ?, ?, ? WHERE ${guard}`)
-      .bind(...idArgs, i + 1, l.kind, l.description, l.qty, l.unit, l.rate, l.amount, ...guardArgs),
+      .prepare(`INSERT INTO q_lines (quote_id, pos, kind, description, description_html, qty, unit, rate, amount) SELECT ${idSql}, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard}`)
+      .bind(...idArgs, i + 1, l.kind, l.description, l.description_html, l.qty, l.unit, l.rate, l.amount, ...guardArgs),
   );
 }
 
@@ -447,8 +451,8 @@ export const quotesApi = new Hono<AppContext>()
     await db.batch([
       db
         .prepare(
-          `INSERT INTO q_lines (quote_id, pos, kind, description, qty, unit, rate, amount)
-           SELECT ?, pos, kind, description, qty, unit, rate, amount FROM q_lines WHERE quote_id = ?`,
+          `INSERT INTO q_lines (quote_id, pos, kind, description, description_html, qty, unit, rate, amount)
+           SELECT ?, pos, kind, description, description_html, qty, unit, rate, amount FROM q_lines WHERE quote_id = ?`,
         )
         .bind(row!.id, id),
       db.prepare("UPDATE q_quotes SET superseded_by = ?, updated_at = datetime('now') WHERE id = ?").bind(row!.id, id),
@@ -474,8 +478,8 @@ export const quotesApi = new Hono<AppContext>()
       .first<{ id: number }>();
     await db
       .prepare(
-        `INSERT INTO q_lines (quote_id, pos, kind, description, qty, unit, rate, amount)
-         SELECT ?, pos, kind, description, qty, unit, rate, amount FROM q_lines WHERE quote_id = ?`,
+        `INSERT INTO q_lines (quote_id, pos, kind, description, description_html, qty, unit, rate, amount)
+         SELECT ?, pos, kind, description, description_html, qty, unit, rate, amount FROM q_lines WHERE quote_id = ?`,
       )
       .bind(row!.id, id)
       .run();
