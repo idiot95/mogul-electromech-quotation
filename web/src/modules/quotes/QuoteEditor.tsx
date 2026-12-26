@@ -16,14 +16,13 @@ import { downloadSheet } from "../../lib/sheets";
 import { uploadFile } from "../../lib/upload";
 import { CustomerPicker } from "./CustomerPicker";
 import { Workings } from "./Workings";
-import { EmailDialog } from "./EmailDialog";
 import { StatusBadge } from "./status";
 import { Outcome } from "./Outcome";
-import { Approval, ApprovalBadge } from "./Approval";
+import { Approval, ApprovalActions, ApprovalBadge, hasApprovalAction } from "./Approval";
 import { ActionIcon, Alert, Anchor, Badge, Button, Center, Divider, Grid, Group, Loader, Menu, Modal, NumberInput, Paper, Progress, Select, SimpleGrid, Stack, Text, TextInput, Textarea, Timeline, Title, Tooltip } from "@mantine/core";
 import { DateInput } from "@mantine/dates";
 import { modals } from "@mantine/modals";
-import { IconAlertTriangle, IconBan, IconDots, IconFileSpreadsheet, IconCopy, IconDeviceFloppy, IconGitBranch, IconLock, IconMail, IconPrinter, IconRefresh, IconTrash, IconUser } from "@tabler/icons-react";
+import { IconAlertTriangle, IconBan, IconDots, IconFileSpreadsheet, IconCopy, IconDeviceFloppy, IconGitBranch, IconLock, IconPrinter, IconRefresh, IconTrash, IconUser } from "@tabler/icons-react";
 
 /** A new quotation; the signed-in user is its Sales Rep unless they pick someone else. */
 function emptyHeader(salesRepId: number): QuoteHeader {
@@ -54,7 +53,7 @@ let customersCache: Customer[] = [];
 export function QuoteEditor() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { settings, reps, toast, user } = useApp();
+  const { settings, reps, toast, user, isAdmin } = useApp();
   const cfg = settings?.quotes;
   const defaultUnit = cfg?.defaultUnit || "Nos.";
 
@@ -72,7 +71,6 @@ export function QuoteEditor() {
   // imported originals (PDF, screenshot, email) waiting for the quote's first save to be attached as workings
   const pendingWorkings = useRef<File[]>([]);
   const [newCust, setNewCust] = useState<string | null>(null);
-  const [emailOpen, setEmailOpen] = useState(false);
   const gridRef = useRef<GridApi | null>(null);
   const lastStructural = useRef(false);
   const dirtyRef = useRef(false);
@@ -83,6 +81,7 @@ export function QuoteEditor() {
   // locked while an admin looks at it: what is approved is what goes out
   const readOnly = superseded || pendingApproval;
   const needsApproval = !!cfg?.requireApproval && quote?.approval_status !== "approved";
+  const approvalCta = !!quote && hasApprovalAction(quote, isAdmin);
 
   // ---------- load ----------
   useEffect(() => {
@@ -410,15 +409,10 @@ export function QuoteEditor() {
         <>
           <Button variant="default" leftSection={<IconFileSpreadsheet size={16} />} onClick={exportExcel} disabled={!lines.some((l) => !isBlank(l))}>Export to Excel</Button>
           <Tooltip label="Needs approval first" disabled={!needsApproval}>
-            <Button variant="default" leftSection={<IconMail size={16} />} disabled={!quote || needsApproval}
-              onClick={async () => { if (dirty && !(await save())) return; setEmailOpen(true); }}>
-              Email
-            </Button>
-          </Tooltip>
-          <Tooltip label="Needs approval first" disabled={!needsApproval}>
             <Button variant="default" leftSection={<IconPrinter size={16} />} onClick={print} loading={saving} disabled={needsApproval}>Print / PDF</Button>
           </Tooltip>
-          {!readOnly && <Button onClick={() => save()} loading={saving} leftSection={<IconDeviceFloppy size={16} />}>Save</Button>}
+          {!readOnly && <Button variant={approvalCta ? "default" : "filled"} onClick={() => save()} loading={saving} leftSection={<IconDeviceFloppy size={16} />}>Save</Button>}
+          {quote && <ApprovalActions quote={quote} dirty={dirty} beforeAction={async () => !dirty || !!(await save())} onChange={applyQuote} />}
           {quote && (
             <Menu position="bottom-end" shadow="md" width={230}>
               <Menu.Target>
@@ -627,9 +621,6 @@ export function QuoteEditor() {
             setNewCust(null);
           }}
         />
-      )}
-      {emailOpen && quote && (
-        <EmailDialog quote={quote} onClose={() => setEmailOpen(false)} onLogged={(q) => { applyQuote(q); setEmailOpen(false); }} onPrint={() => navigate(`/quotes/${quote.id}/print`)} />
       )}
     </Page>
   );

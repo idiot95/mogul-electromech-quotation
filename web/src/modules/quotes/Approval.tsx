@@ -29,26 +29,20 @@ const when = (s: string) => `${dateFmt(s)} ${s.slice(11, 16)}`;
 
 type Action = "submit" | "withdraw" | "approve" | "return";
 
-/** Admin approval of a quotation: send, withdraw, approve or return with a note; and the history. */
-export function Approval(props: { quote: Quote; dirty: boolean; beforeAction: () => Promise<boolean>; onChange: (q: Quote) => void }) {
-  const { quote } = props;
-  const { isAdmin, toast } = useApp();
+type Props = { quote: Quote; dirty: boolean; beforeAction: () => Promise<boolean>; onChange: (q: Quote) => void };
+
+/** Running an approval step, with the note dialog it asks for. */
+function useApprovalStep(props: Props) {
+  const { toast } = useApp();
   const [ask, setAsk] = useState<Action | null>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const [showAll, setShowAll] = useState(false);
-  const s = quote.approval_status;
-  const steps = quote.approvals || [];
-  const last = steps[steps.length - 1];
-
-  if (quote.superseded_by && !steps.length) return null;
-  if (quote.status === "cancelled" && s === "none") return null;
 
   async function run(action: Action, withNote = "") {
     if ((action === "submit" || action === "approve") && !(await props.beforeAction())) return;
     setBusy(true);
     try {
-      props.onChange(await api.post<Quote>(`/quotes/${quote.id}/approval`, { action, note: withNote }));
+      props.onChange(await api.post<Quote>(`/quotes/${props.quote.id}/approval`, { action, note: withNote }));
       toast({ submit: "Sent for approval", withdraw: "Withdrawn", approve: "Approved", return: "Returned with your note" }[action]);
       setAsk(null);
       setNote("");
@@ -59,7 +53,84 @@ export function Approval(props: { quote: Quote; dirty: boolean; beforeAction: ()
     }
   }
 
-  const locked = !!quote.superseded_by || quote.status === "cancelled";
+  const modal = (
+    <Modal
+      opened={!!ask && ask !== "withdraw"}
+      onClose={() => setAsk(null)}
+      title={<Text fw={700} ff="heading" fz="lg">{ask === "approve" ? "Approve Quotation" : ask === "return" ? "Return for Changes" : "Send for Approval"}</Text>}
+    >
+      <Stack gap="md">
+        <Textarea
+          label={ask === "return" ? "What needs to change" : "Note (optional)"}
+          required={ask === "return"}
+          autosize
+          minRows={3}
+          data-autofocus
+          value={note}
+          onChange={(e) => setNote(e.currentTarget.value)}
+        />
+        <Group justify="flex-end">
+          <Button variant="default" onClick={() => setAsk(null)}>Cancel</Button>
+          <Button
+            color={ask === "approve" ? "green" : undefined}
+            loading={busy}
+            disabled={ask === "return" && !note.trim()}
+            onClick={() => ask && run(ask, note.trim())}
+          >
+            {ask === "approve" ? "Approve" : ask === "return" ? "Return" : "Send"}
+          </Button>
+        </Group>
+      </Stack>
+    </Modal>
+  );
+  return { run, busy, setAsk, modal };
+}
+
+const isLocked = (q: Quote) => !!q.superseded_by || q.status === "cancelled";
+
+/** Whether the header shows an approval button for this quotation (Send for Approval, or Approve / Return). */
+export function hasApprovalAction(q: Quote, isAdmin: boolean) {
+  if (isLocked(q)) return false;
+  return q.approval_status === "none" || q.approval_status === "returned" || (q.approval_status === "pending" && isAdmin);
+}
+
+/** The header's approval buttons: Send for Approval as the main action, or Approve / Return for an admin. */
+export function ApprovalActions(props: Props) {
+  const { quote } = props;
+  const { isAdmin } = useApp();
+  const { busy, setAsk, modal } = useApprovalStep(props);
+  if (!hasApprovalAction(quote, isAdmin)) return null;
+  const s = quote.approval_status;
+  return (
+    <>
+      {s === "pending" ? (
+        <>
+          <Button variant="default" leftSection={<IconArrowBackUp size={16} />} onClick={() => setAsk("return")} loading={busy}>Return</Button>
+          <Button color="green" leftSection={<IconCheck size={16} />} onClick={() => setAsk("approve")} loading={busy}>Approve</Button>
+        </>
+      ) : (
+        <Button leftSection={<IconSend size={16} />} onClick={() => setAsk("submit")} loading={busy}>
+          {s === "returned" ? "Send Again for Approval" : "Send for Approval"}
+        </Button>
+      )}
+      {modal}
+    </>
+  );
+}
+
+/** Approval status, the latest note, Withdraw while waiting, and the history. */
+export function Approval(props: Props) {
+  const { quote } = props;
+  const { run, busy } = useApprovalStep(props);
+  const [showAll, setShowAll] = useState(false);
+  const s = quote.approval_status;
+  const steps = quote.approvals || [];
+  const last = steps[steps.length - 1];
+
+  if (quote.superseded_by && !steps.length) return null;
+  if (quote.status === "cancelled" && s === "none") return null;
+
+  const locked = isLocked(quote);
   return (
     <Paper p="lg">
       <Stack gap="sm">
@@ -87,22 +158,10 @@ export function Approval(props: { quote: Quote; dirty: boolean; beforeAction: ()
         )}
         {s === "approved" && props.dirty && <Text fz="sm" c="orange.8">Saving these changes will need approval again.</Text>}
 
-        {!locked && (
-          <Stack gap={8}>
-            {(s === "none" || s === "returned") && (
-              <Button leftSection={<IconSend size={16} />} onClick={() => setAsk("submit")} loading={busy}>
-                {s === "returned" ? "Send Again for Approval" : "Send for Approval"}
-              </Button>
-            )}
-            {s === "pending" && isAdmin && (
-              <Group grow gap={8}>
-                <Button color="green" leftSection={<IconCheck size={16} />} onClick={() => setAsk("approve")} loading={busy}>Approve</Button>
-                <Button variant="default" leftSection={<IconArrowBackUp size={16} />} onClick={() => setAsk("return")} loading={busy}>Return</Button>
-              </Group>
-            )}
-            {s === "pending" && <Button variant="subtle" color="gray" leftSection={<IconX size={16} />} onClick={() => run("withdraw")} loading={busy}>Withdraw</Button>}
-          </Stack>
+        {!locked && s === "pending" && (
+          <Button variant="subtle" color="gray" leftSection={<IconX size={16} />} onClick={() => run("withdraw")} loading={busy}>Withdraw</Button>
         )}
+        {s === "none" && <Text fz="sm" c="dimmed">Not sent yet.</Text>}
 
         {steps.length > 0 && (
           <div>
@@ -123,34 +182,6 @@ export function Approval(props: { quote: Quote; dirty: boolean; beforeAction: ()
         )}
       </Stack>
 
-      <Modal
-        opened={!!ask && ask !== "withdraw"}
-        onClose={() => setAsk(null)}
-        title={<Text fw={700} ff="heading" fz="lg">{ask === "approve" ? "Approve Quotation" : ask === "return" ? "Return for Changes" : "Send for Approval"}</Text>}
-      >
-        <Stack gap="md">
-          <Textarea
-            label={ask === "return" ? "What needs to change" : "Note (optional)"}
-            required={ask === "return"}
-            autosize
-            minRows={3}
-            data-autofocus
-            value={note}
-            onChange={(e) => setNote(e.currentTarget.value)}
-          />
-          <Group justify="flex-end">
-            <Button variant="default" onClick={() => setAsk(null)}>Cancel</Button>
-            <Button
-              color={ask === "approve" ? "green" : undefined}
-              loading={busy}
-              disabled={ask === "return" && !note.trim()}
-              onClick={() => ask && run(ask, note.trim())}
-            >
-              {ask === "approve" ? "Approve" : ask === "return" ? "Return" : "Send"}
-            </Button>
-          </Group>
-        </Stack>
-      </Modal>
     </Paper>
   );
 }
