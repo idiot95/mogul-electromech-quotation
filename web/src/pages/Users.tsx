@@ -229,7 +229,7 @@ function UserForm(props: { u: AppUser | null; onClose: () => void; onSaved: (sig
             data={[{ value: "user", label: "User: own quotations only" }, { value: "admin", label: "Admin: all quotations and settings" }]} />
         </SimpleGrid>
         {role === "user" && (
-          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+          <Stack gap="md">
             <Switch
               label="Requires Approval"
               description="Quotations above an amount need an admin's approval before printing or emailing"
@@ -237,19 +237,21 @@ function UserForm(props: { u: AppUser | null; onClose: () => void; onSaved: (sig
               onChange={(e) => setApproval(e.currentTarget.checked)}
             />
             {approval && (
-              <NumberInput
-                label={`No Approval Needed Up To (${settings?.quotes.currency || "AED"}, excl. VAT)`}
-                description="0: every quotation needs approval"
-                required
-                min={0}
-                thousandSeparator=","
-                decimalScale={2}
-                data-autofocus
-                value={limit}
-                onChange={setLimit}
-              />
+              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+                <NumberInput
+                  label={`No Approval Needed Up To (${settings?.quotes.currency || "AED"}, excl. VAT)`}
+                  description="0: every quotation needs approval"
+                  required
+                  min={0}
+                  thousandSeparator=","
+                  decimalScale={2}
+                  data-autofocus
+                  value={limit}
+                  onChange={setLimit}
+                />
+              </SimpleGrid>
             )}
-          </SimpleGrid>
+          </Stack>
         )}
         <Textarea label="Email Template" description={`Fields: ${TEMPLATE_FIELDS}`} autosize minRows={6} maxRows={12} value={template} onChange={(e) => setTemplate(e.currentTarget.value)} />
         <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">

@@ -62,7 +62,7 @@ export function Workings(props: { quoteId: number | null; readOnly?: boolean; ve
 
   return (
     <Paper
-      p="md"
+      p="lg"
       tabIndex={-1}
       data-workings
       onPaste={(e) => {
