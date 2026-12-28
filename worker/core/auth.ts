@@ -253,7 +253,7 @@ export const repsApi = new Hono<AppContext>().get("/", async (c) => {
 
 // has_password = 0 for the users made from the old Sales Reps list until an admin sets their password
 const USER_COLS =
-  "id, username, display_name, email, phone, email_template, role, active, must_change_password, (password_hash != '!') AS has_password, locked_until, created_at";
+  "id, username, display_name, email, phone, email_template, role, active, must_change_password, (password_hash != '!') AS has_password, locked_until, created_at, approval_limit";
 const mustChange = (b: Record<string, unknown>) => (b.must_change === true || b.must_change === 1 ? 1 : 0);
 
 /** Statements that give a user a password chosen by the admin (and sign them out elsewhere, except this admin's session). */
@@ -273,6 +273,14 @@ function cleanUsername(v: unknown) {
   return u;
 }
 const role = (v: unknown) => (v === "admin" ? "admin" : "user");
+
+/** The amount (before VAT) above which the user's quotations need approval; null when they never do. Admins never do. */
+function approvalLimit(b: Record<string, unknown>) {
+  if (role(b.role) === "admin" || b.approval_limit === null || b.approval_limit === undefined || b.approval_limit === "") return null;
+  const n = Number(b.approval_limit);
+  if (!Number.isFinite(n) || n < 0) throw bad("Approval limit: enter an amount of 0 or more.");
+  return Math.round(n * 100) / 100;
+}
 
 /** Refuses a change that would leave no active admin. */
 async function keepAnAdmin(db: D1Database, id: number, nextRole: string, nextActive: boolean) {
@@ -296,10 +304,10 @@ export const usersApi = new Hono<AppContext>()
     const exists = await c.env.DB.prepare("SELECT 1 FROM users WHERE username = ?").bind(username).first();
     if (exists) throw bad("That username is taken.");
     const row = await c.env.DB.prepare(
-      `INSERT INTO users (username, display_name, email, phone, email_template, password_hash, role, must_change_password)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING ${USER_COLS}`,
+      `INSERT INTO users (username, display_name, email, phone, email_template, password_hash, role, must_change_password, approval_limit)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING ${USER_COLS}`,
     )
-      .bind(username, name, ...contact(b), await hashPassword(password), role(b.role), mustChange(b))
+      .bind(username, name, ...contact(b), await hashPassword(password), role(b.role), mustChange(b), approvalLimit(b))
       .first();
     return c.json(row, 201);
   })
@@ -309,6 +317,7 @@ export const usersApi = new Hono<AppContext>()
     const name = str(b.display_name, 100);
     if (!name) throw bad("Name is required.");
     const active = !(b.active === false || b.active === 0);
+    const limit = approvalLimit(b);
     await keepAnAdmin(c.env.DB, id, role(b.role), active);
     const db = c.env.DB;
     // optional: a new password typed by the admin in the same form
@@ -323,10 +332,10 @@ export const usersApi = new Hono<AppContext>()
       ...pwStatements,
       db
         .prepare(
-          `UPDATE users SET display_name = ?, email = ?, phone = ?, email_template = ?, role = ?, active = ?, updated_at = datetime('now')
+          `UPDATE users SET display_name = ?, email = ?, phone = ?, email_template = ?, role = ?, active = ?, approval_limit = ?, updated_at = datetime('now')
            WHERE id = ? RETURNING ${USER_COLS}`,
         )
-        .bind(name, ...contact(b), role(b.role), active ? 1 : 0, id),
+        .bind(name, ...contact(b), role(b.role), active ? 1 : 0, limit, id),
       // a deactivated user is signed out everywhere
       db.prepare("DELETE FROM sessions WHERE user_id = ? AND ? = 0").bind(id, active ? 1 : 0),
     ]);

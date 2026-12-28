@@ -18,7 +18,7 @@ import { CustomerPicker } from "./CustomerPicker";
 import { Workings } from "./Workings";
 import { StatusBadge } from "./status";
 import { Outcome } from "./Outcome";
-import { Approval, ApprovalActions, ApprovalBadge, hasApprovalAction } from "./Approval";
+import { Approval, ApprovalActions, ApprovalBadge, approvalNeeded, hasApprovalAction } from "./Approval";
 import { ActionIcon, Alert, Anchor, Badge, Button, Center, Divider, Grid, Group, Loader, Menu, Modal, NumberInput, Paper, Progress, Select, SimpleGrid, Stack, Text, TextInput, Textarea, Timeline, Title, Tooltip } from "@mantine/core";
 import { DateInput } from "@mantine/dates";
 import { modals } from "@mantine/modals";
@@ -80,8 +80,10 @@ export function QuoteEditor() {
   const pendingApproval = quote?.approval_status === "pending";
   // locked while an admin looks at it: what is approved is what goes out
   const readOnly = superseded || pendingApproval;
-  const needsApproval = !!cfg?.requireApproval && quote?.approval_status !== "approved";
-  const approvalCta = !!quote && hasApprovalAction(quote, isAdmin);
+  // per user: over their approval limit (before VAT), using the figures on screen
+  const needsApproval = !!quote && approvalNeeded(quote, isAdmin, computeTotals(lines, Number(h.vat_rate) || 0).subtotal);
+  const cur0 = quote?.currency || cfg?.currency || "AED";
+  const approvalCta = !!quote && hasApprovalAction(quote, isAdmin, needsApproval);
 
   // ---------- load ----------
   useEffect(() => {
@@ -408,11 +410,11 @@ export function QuoteEditor() {
       actions={
         <>
           <Button variant="default" leftSection={<IconFileSpreadsheet size={16} />} onClick={exportExcel} disabled={!lines.some((l) => !isBlank(l))}>Export to Excel</Button>
-          <Tooltip label="Needs approval first" disabled={!needsApproval}>
+          <Tooltip label={`Over ${cur0} ${money(quote?.approval_limit ?? 0)} needs approval first`} disabled={!needsApproval}>
             <Button variant="default" leftSection={<IconPrinter size={16} />} onClick={print} loading={saving} disabled={needsApproval}>Print / PDF</Button>
           </Tooltip>
           {!readOnly && <Button variant={approvalCta ? "default" : "filled"} onClick={() => save()} loading={saving} leftSection={<IconDeviceFloppy size={16} />}>Save</Button>}
-          {quote && <ApprovalActions quote={quote} dirty={dirty} beforeAction={async () => !dirty || !!(await save())} onChange={applyQuote} />}
+          {quote && <ApprovalActions needed={needsApproval} quote={quote} dirty={dirty} beforeAction={async () => !dirty || !!(await save())} onChange={applyQuote} />}
           {quote && (
             <Menu position="bottom-end" shadow="md" width={230}>
               <Menu.Target>
@@ -549,7 +551,7 @@ export function QuoteEditor() {
             </Paper>
 
             {quote && (
-              <Approval quote={quote} dirty={dirty} beforeAction={async () => !dirty || !!(await save())} onChange={applyQuote} />
+              <Approval needed={needsApproval} quote={quote} dirty={dirty} beforeAction={async () => !dirty || !!(await save())} onChange={applyQuote} />
             )}
 
             {quote && (

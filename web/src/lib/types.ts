@@ -37,6 +37,7 @@ export interface AppUser {
   has_password: number; // 0 until an admin sets one (users made from the old Sales Reps list)
   locked_until: string | null;
   created_at: string;
+  approval_limit: number | null; // null: never needs approval
 }
 
 /** A user, as picked for the Sales Rep on a quotation. */
@@ -65,7 +66,6 @@ export interface QuoteSettings {
   vatTerms: string;
   footerNote: string;
   showVatAmount: boolean;
-  requireApproval?: boolean; // printing and emailing need an admin's approval
   defaultUnit: string;
 }
 
@@ -143,6 +143,7 @@ export interface Quote extends QuoteHeader {
   approvals: ApprovalStep[];
   created_by: number | null;
   created_by_name: string | null;
+  approval_limit: number | null; // the creator's: above this (before VAT) the quotation needs approval
 }
 
 /** A customer PO recorded against a quote. */

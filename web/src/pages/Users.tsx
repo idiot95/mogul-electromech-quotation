@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { ActionIcon, Badge, Button, Code, CopyButton, Group, Menu, Modal, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput, Textarea, Tooltip } from "@mantine/core";
+import { ActionIcon, Badge, Button, Code, CopyButton, Group, Menu, Modal, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Table, Text, TextInput, Textarea, Tooltip } from "@mantine/core";
 import { IconCheck, IconCopy, IconDots, IconKey, IconPencil, IconPlus, IconRefresh } from "@tabler/icons-react";
 import { api } from "../lib/api";
 import type { AppUser } from "../lib/types";
-import { dateFmt } from "../lib/format";
+import { dateFmt, money } from "../lib/format";
 import { useApp } from "../core/app-context";
 import { Page } from "../core/Page";
 import { DEFAULT_EMAIL_TEMPLATE, TEMPLATE_FIELDS } from "../lib/email-template";
@@ -36,7 +36,7 @@ function PasswordField(props: { label: string; value: string; onChange: (v: stri
 }
 
 export function UsersPage() {
-  const { user: me, reload, toast } = useApp();
+  const { user: me, reload, toast, settings } = useApp();
   const [rows, setRows] = useState<AppUser[] | null>(null);
   const [edit, setEdit] = useState<AppUser | "new" | null>(null);
   const [shown, setShown] = useState<{ username: string; password: string } | null>(null);
@@ -60,6 +60,7 @@ export function UsersPage() {
                 <Table.Th>Email</Table.Th>
                 <Table.Th>Phone</Table.Th>
                 <Table.Th>Role</Table.Th>
+                <Table.Th>Approval</Table.Th>
                 <Table.Th>Status</Table.Th>
                 <Table.Th>Created</Table.Th>
                 <Table.Th w={50} />
@@ -73,6 +74,12 @@ export function UsersPage() {
                   <Table.Td fz="sm">{u.email}</Table.Td>
                   <Table.Td fz="sm">{u.phone}</Table.Td>
                   <Table.Td><Badge variant="light" color={u.role === "admin" ? "maroon" : "gray"}>{u.role === "admin" ? "Admin" : "User"}</Badge></Table.Td>
+                  <Table.Td fz="sm">
+                    {u.role === "admin" ? <Text span c="dimmed" fz="sm">Not required</Text>
+                      : u.approval_limit == null ? <Text span c="dimmed" fz="sm">Off</Text>
+                      : u.approval_limit === 0 ? "Every quotation"
+                      : `Above ${settings?.quotes.currency || "AED"} ${money(u.approval_limit)}`}
+                  </Table.Td>
                   <Table.Td>
                     {!u.has_password ? <Badge variant="light" color="red">No password</Badge>
                       : !u.active ? <Badge variant="light" color="gray">Inactive</Badge>
@@ -178,7 +185,9 @@ function SetPassword(props: { u: AppUser; onClose: () => void; onSaved: (signIn:
 }
 
 function UserForm(props: { u: AppUser | null; onClose: () => void; onSaved: (signIn?: { username: string; password: string }) => void }) {
-  const { toast } = useApp();
+  const { toast, settings } = useApp();
+  const [approval, setApproval] = useState(props.u?.approval_limit != null);
+  const [limit, setLimit] = useState<number | string>(props.u?.approval_limit ?? "");
   const [name, setName] = useState(props.u?.display_name || "");
   const [username, setUsername] = useState(props.u?.username || "");
   const [role, setRole] = useState<string>(props.u?.role || "user");
@@ -194,7 +203,8 @@ function UserForm(props: { u: AppUser | null; onClose: () => void; onSaved: (sig
   async function save() {
     setBusy(true);
     try {
-      const data = { display_name: name, email, phone, email_template: template === DEFAULT_EMAIL_TEMPLATE ? null : template, role, active };
+      const approval_limit = role === "user" && approval ? Number(limit) : null;
+      const data = { display_name: name, email, phone, email_template: template === DEFAULT_EMAIL_TEMPLATE ? null : template, role, active, approval_limit };
       const pw = password ? { password, must_change: mustChange } : {};
       if (props.u) await api.put(`/users/${props.u.id}`, { ...data, ...pw });
       else await api.post("/users", { ...data, ...pw, username });
@@ -218,6 +228,29 @@ function UserForm(props: { u: AppUser | null; onClose: () => void; onSaved: (sig
           <Select label="Role" value={role} onChange={(v) => setRole(v || "user")} allowDeselect={false}
             data={[{ value: "user", label: "User: own quotations only" }, { value: "admin", label: "Admin: all quotations and settings" }]} />
         </SimpleGrid>
+        {role === "user" && (
+          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+            <Switch
+              label="Requires Approval"
+              description="Quotations above an amount need an admin's approval before printing or emailing"
+              checked={approval}
+              onChange={(e) => setApproval(e.currentTarget.checked)}
+            />
+            {approval && (
+              <NumberInput
+                label={`No Approval Needed Up To (${settings?.quotes.currency || "AED"}, excl. VAT)`}
+                description="0: every quotation needs approval"
+                required
+                min={0}
+                thousandSeparator=","
+                decimalScale={2}
+                data-autofocus
+                value={limit}
+                onChange={setLimit}
+              />
+            )}
+          </SimpleGrid>
+        )}
         <Textarea label="Email Template" description={`Fields: ${TEMPLATE_FIELDS}`} autosize minRows={6} maxRows={12} value={template} onChange={(e) => setTemplate(e.currentTarget.value)} />
         <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
           <PasswordField
@@ -238,7 +271,7 @@ function UserForm(props: { u: AppUser | null; onClose: () => void; onSaved: (sig
         </SimpleGrid>
         <Group justify="flex-end" mt="xs">
           <Button variant="default" onClick={props.onClose}>Cancel</Button>
-          <Button onClick={save} loading={busy} disabled={!name.trim() || (!props.u && !username.trim()) || (!props.u && password.length < 6)}>Save</Button>
+          <Button onClick={save} loading={busy} disabled={!name.trim() || (!props.u && !username.trim()) || (!props.u && password.length < 6) || (role === "user" && approval && (limit === "" || Number(limit) < 0))}>Save</Button>
         </Group>
       </Stack>
     </Modal>

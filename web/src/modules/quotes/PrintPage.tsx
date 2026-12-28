@@ -8,11 +8,12 @@ import { useApp } from "../../core/app-context";
 import { quoteNo } from "../../lib/format";
 import { Page } from "../../core/Page";
 import { QuoteDocument, pdfFileName } from "./QuoteDocument";
+import { approvalNeeded } from "./Approval";
 import { EmailDialog } from "./EmailDialog";
 
 export function PrintPage() {
   const { id } = useParams();
-  const { settings, toast } = useApp();
+  const { settings, toast, isAdmin } = useApp();
   const [q, setQ] = useState<Quote | null>(null);
   const [emailOpen, setEmailOpen] = useState(false);
 
@@ -44,7 +45,7 @@ export function PrintPage() {
 
   if (!q || !settings) return <Center py={80}><Loader /></Center>;
   const missing = q.lines.filter((l) => l.kind === "item" && l.rate == null).length;
-  const needsApproval = !!settings.quotes.requireApproval && q.approval_status !== "approved";
+  const needsApproval = approvalNeeded(q, isAdmin);
 
   return (
     <Page
@@ -59,7 +60,7 @@ export function PrintPage() {
     >
       {needsApproval && (
         <Alert className="no-print" color="yellow" variant="light" icon={<IconAlertTriangle size={18} />}>
-          This quotation needs an admin's approval before it is printed or emailed.
+          This quotation is over the approval limit. Send it for approval from the quotation; it can be printed or emailed once an admin approves it.
         </Alert>
       )}
       {missing > 0 && (
@@ -69,9 +70,12 @@ export function PrintPage() {
       )}
       {/* every printed page: quote number bottom-left, page x of y bottom-right */}
       <style>{`@media print { @page { @bottom-left { content: ${JSON.stringify(`${quoteNo(q.base_number, q.rev)} · ${q.customer_name}`)}; } } }`}</style>
-      <Box className="paper-wrap">
-        <QuoteDocument q={q} company={settings.company} cfg={settings.quotes} />
-      </Box>
+      {/* not shown at all until approved, so the browser's own Print can't get round it either */}
+      {!needsApproval && (
+        <Box className="paper-wrap">
+          <QuoteDocument q={q} company={settings.company} cfg={settings.quotes} />
+        </Box>
+      )}
       {emailOpen && <EmailDialog quote={q} onClose={() => setEmailOpen(false)} onLogged={(u) => { setQ(u); setEmailOpen(false); }} onPrint={() => { setEmailOpen(false); doPrint(); }} />}
     </Page>
   );

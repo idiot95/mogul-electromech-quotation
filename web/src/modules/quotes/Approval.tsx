@@ -88,18 +88,28 @@ function useApprovalStep(props: Props) {
 
 const isLocked = (q: Quote) => !!q.superseded_by || q.status === "cancelled";
 
+/**
+ * Whether this quotation must be approved before it is printed or emailed: its creator has an approval limit and it is
+ * worth more than that before VAT. Admins never need approval. `subtotal` is the editor's live figure.
+ */
+export function approvalNeeded(q: Quote, isAdmin: boolean, subtotal = q.subtotal) {
+  if (isAdmin || q.approval_status === "approved") return false;
+  return q.approval_limit != null && subtotal > q.approval_limit;
+}
+
 /** Whether the header shows an approval button for this quotation (Send for Approval, or Approve / Return). */
-export function hasApprovalAction(q: Quote, isAdmin: boolean) {
+export function hasApprovalAction(q: Quote, isAdmin: boolean, needed: boolean) {
   if (isLocked(q)) return false;
-  return q.approval_status === "none" || q.approval_status === "returned" || (q.approval_status === "pending" && isAdmin);
+  if (q.approval_status === "pending") return isAdmin;
+  return needed && (q.approval_status === "none" || q.approval_status === "returned");
 }
 
 /** The header's approval buttons: Send for Approval as the main action, or Approve / Return for an admin. */
-export function ApprovalActions(props: Props) {
+export function ApprovalActions(props: Props & { needed: boolean }) {
   const { quote } = props;
   const { isAdmin } = useApp();
   const { busy, setAsk, modal } = useApprovalStep(props);
-  if (!hasApprovalAction(quote, isAdmin)) return null;
+  if (!hasApprovalAction(quote, isAdmin, props.needed)) return null;
   const s = quote.approval_status;
   return (
     <>
@@ -119,7 +129,7 @@ export function ApprovalActions(props: Props) {
 }
 
 /** Approval status, the latest note, Withdraw while waiting, and the history. */
-export function Approval(props: Props) {
+export function Approval(props: Props & { needed: boolean }) {
   const { quote } = props;
   const { run, busy } = useApprovalStep(props);
   const [showAll, setShowAll] = useState(false);
@@ -129,6 +139,7 @@ export function Approval(props: Props) {
 
   if (quote.superseded_by && !steps.length) return null;
   if (quote.status === "cancelled" && s === "none") return null;
+  if (s === "none" && !steps.length && !props.needed) return null; // nothing to approve and no history
 
   const locked = isLocked(quote);
   return (

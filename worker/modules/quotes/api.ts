@@ -100,7 +100,7 @@ function loadStatements(db: D1Database, idSql: string, args: unknown[], user: Se
     db
       .prepare(
         `SELECT q.*, r.display_name AS sales_rep_name, r.email AS sales_rep_email, r.phone AS sales_rep_phone,
-                r.email_template AS sales_rep_email_template, c.email AS customer_email, cb.display_name AS created_by_name
+                r.email_template AS sales_rep_email_template, c.email AS customer_email, cb.display_name AS created_by_name, cb.approval_limit
          FROM q_quotes q
          LEFT JOIN users r ON r.id = q.sales_rep_id
          LEFT JOIN users cb ON cb.id = q.created_by
@@ -216,11 +216,14 @@ const APPROVAL: Record<string, { from: string[]; to: string; log: string; admin:
   return: { from: ["pending"], to: "returned", log: "returned", admin: true, wrongState: "Only a quotation waiting for approval can be returned." },
 };
 
-/** With "require approval" switched on in Settings, a quotation must be approved before it is printed or emailed. */
-async function checkApproved(db: D1Database, q: QuoteRow, what: string) {
-  if (q.approval_status === "approved") return;
-  const cfg = await getSetting(db, "quotes", { requireApproval: false });
-  if (cfg.requireApproval) throw bad(`This quotation needs approval before it is ${what}.`);
+/**
+ * Approval is set per user: a quotation by a user with an approval limit, worth more than that limit before VAT,
+ * must be approved before it is printed or emailed. Admins never need approval.
+ */
+async function checkApproved(db: D1Database, q: QuoteRow, user: SessionUser, what: string) {
+  if (user.role === "admin" || q.approval_status === "approved") return;
+  const u = await db.prepare("SELECT approval_limit FROM users WHERE id = ?").bind(q.created_by).first<{ approval_limit: number | null }>();
+  if (u?.approval_limit != null && Number(q.subtotal) > u.approval_limit) throw bad(`This quotation needs approval before it is ${what}.`);
 }
 
 /** The quotation, if the user may see it (their own, or any for an admin). */
@@ -426,7 +429,7 @@ export const quotesApi = new Hono<AppContext>()
     if (!MANUAL_STATUSES.includes(status)) throw bad("Invalid status");
     const q = await getForWrite(c.env.DB, id, c.get("user"));
     if (q.superseded_by) throw bad("This revision has been superseded.");
-    if (status === "printed") await checkApproved(c.env.DB, q, "printed");
+    if (status === "printed") await checkApproved(c.env.DB, q, c.get("user"), "printed");
     await c.env.DB.prepare("UPDATE q_quotes SET status = ?, updated_at = datetime('now') WHERE id = ?").bind(status, id).run();
     return c.json(await loadQuote(c.env.DB, id, c.get("user")));
   })
@@ -620,7 +623,7 @@ export const quotesApi = new Hono<AppContext>()
   .post("/:id/emails", async (c) => {
     const id = intParam(c.req.param("id"));
     const q = await getForWrite(c.env.DB, id, c.get("user"));
-    await checkApproved(c.env.DB, q, "emailed");
+    await checkApproved(c.env.DB, q, c.get("user"), "emailed");
     const b = await body(c);
     const db = c.env.DB;
     await db.batch([
